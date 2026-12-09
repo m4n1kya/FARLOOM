@@ -1,6 +1,9 @@
 """End-to-end engine behaviour over the bundled corpus (offline fakes)."""
 
-from graphrag_knowledge_engine.engine import Engine
+from pathlib import Path
+
+from graphrag_knowledge_engine.config import EngineConfig
+from graphrag_knowledge_engine.engine import Engine, create_engine
 
 
 def test_ingest_populates_all_three_indexes(corpus_engine: Engine) -> None:
@@ -80,3 +83,38 @@ def test_state_survives_reopen(corpus_engine: Engine) -> None:
         assert again.debug.max_fused_score == original.debug.max_fused_score
     finally:
         pass  # shares the sqlite file with corpus_engine; closed by its fixture
+
+
+def test_reingest_replaces_stale_vectors_and_graph(tmp_path: Path) -> None:
+    eng = create_engine(EngineConfig(data_dir=tmp_path / "reingest", provider="fake"))
+    try:
+        doc_path = tmp_path / "release_notes.md"
+        doc_path.write_text(
+            "# Release Alpha\n\nLegacy Codex runs on Zephyr Node.\n",
+            encoding="utf-8",
+        )
+        first = eng.ingest_path(doc_path, strategy="heading")
+        assert first.num_chunks == 1
+        assert eng.vectors.count() == 1
+        assert eng.graph.has_entity("Legacy Codex")
+
+        # Overwrite same file with new content and re-ingest
+        doc_path.write_text(
+            "# Release Beta\n\nQuantum Router connects to Orion Mesh.\n",
+            encoding="utf-8",
+        )
+        second = eng.ingest_path(doc_path, strategy="heading")
+        assert second.doc_id != first.doc_id
+        assert len(eng.store.list_documents()) == 1
+        assert eng.vectors.count() == second.num_chunks
+        assert not eng.graph.has_entity("Legacy Codex")
+        assert eng.graph.has_entity("Quantum Router")
+
+        # Ingesting an empty document should not fail
+        empty_path = tmp_path / "blank.txt"
+        empty_path.write_text("   \n\t  ", encoding="utf-8")
+        blank_res = eng.ingest_path(empty_path, strategy="recursive")
+        assert blank_res.num_chunks == 0
+        assert eng.vectors.count() == second.num_chunks
+    finally:
+        eng.close()

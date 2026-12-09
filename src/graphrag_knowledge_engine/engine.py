@@ -83,11 +83,21 @@ class Engine:
             fmt=loaded.fmt,
             num_chunks=len(chunks),
         )
+        # Clean up prior chunks, vectors, and graph provenance if re-ingesting.
+        for identifier in (doc.doc_id, doc.source):
+            existing = self.store.get_document(identifier)
+            if existing is not None:
+                old_chunk_ids = self.store.get_chunk_ids_for_doc(existing.doc_id)
+                self.store.delete_document(existing.doc_id)
+                self.vectors.delete(old_chunk_ids)
+                self.graph.remove_chunks(old_chunk_ids)
+
         self.store.upsert_document(doc, chunks)
 
         # Dense leg: embed and upsert into ChromaDB.
-        embeddings = self.embedder.embed_texts([c.text for c in chunks])
-        self.vectors.add([c.chunk_id for c in chunks], embeddings)
+        if chunks:
+            embeddings = self.embedder.embed_texts([c.text for c in chunks])
+            self.vectors.add([c.chunk_id for c in chunks], embeddings)
 
         # Graph leg: extract entity mentions and triples per chunk, persist both.
         triples: list[Triple] = []
@@ -105,10 +115,12 @@ class Engine:
                         doc_id=chunk.doc_id,
                     )
                 )
-        self.store.add_triples(triples)
-        self.store.add_mentions(mentions)
-        self.graph.add_triples(triples)
-        self.graph.add_mentions(mentions)
+        if triples:
+            self.store.add_triples(triples)
+            self.graph.add_triples(triples)
+        if mentions:
+            self.store.add_mentions(mentions)
+            self.graph.add_mentions(mentions)
 
         # Sparse leg: rebuild BM25 over the updated corpus.
         self._bm25 = self._build_bm25()
