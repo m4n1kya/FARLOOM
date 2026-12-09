@@ -205,11 +205,27 @@ class SpaceManager:
         if not space_dir.exists():
             return False
 
-        # Close running engine if cached
+        # Purge remote/cached graph state and close running engine if cached
         if clean_id in self._engines:
             eng = self._engines.pop(clean_id)
             with suppress(Exception):
+                eng.graph.clear_space()
+            with suppress(Exception):
                 eng.close()
+        elif self.base_config.graph_backend == "neo4j" and self.base_config.neo4j_uri:
+            from graphrag_knowledge_engine.store.neo4j_store import Neo4jGraphStore
+
+            with suppress(Exception):
+                neo_store = Neo4jGraphStore(
+                    uri=self.base_config.neo4j_uri,
+                    username=self.base_config.neo4j_username,
+                    password=self.base_config.neo4j_password,
+                    database=self.base_config.neo4j_database,
+                    space_id=clean_id,
+                    connection_timeout=self.base_config.neo4j_connection_timeout,
+                )
+                neo_store.clear_space()
+                neo_store.close()
 
         shutil.rmtree(space_dir, ignore_errors=True)
         return True

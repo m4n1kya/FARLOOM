@@ -103,3 +103,8 @@ class BaseGraphStore(ABC):
         """Prune edges, mentions, and orphaned entity nodes associated with the deleted chunks."""
         ...
 
+    @abstractmethod
+    def clear_space(self) -> None:
+        """Delete all graph nodes and relationships belonging to the current space."""
+        ...
+

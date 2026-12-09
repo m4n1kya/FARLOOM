@@ -325,6 +325,11 @@ class NetworkXGraphStore(BaseGraphStore):
         for cid in chunk_ids:
             self._chunk_entities.pop(cid, None)
 
+    def clear_space(self) -> None:
+        """Clear all nodes, edges, and reverse index entries in this graph."""
+        self._graph.clear()
+        self._chunk_entities.clear()
+
 
 
 def _find_word(haystack: str, needle: str) -> int:

@@ -367,6 +367,27 @@ def test_api_endpoints_under_neo4j_mode(mock_driver: MagicMock, tmp_path: Any) -
         assert health_res.json()["graph_ready"] is True
 
 
+def test_neo4j_store_clear_space(mock_driver: MagicMock) -> None:
+    session = mock_driver.session.return_value.__enter__.return_value
+    session.run.return_value = MockResult([])
+
+    store = Neo4jGraphStore(
+        uri="bolt://localhost:7687",
+        username="neo4j",
+        password="password",
+        space_id="ephemeral-space",
+        driver=mock_driver,
+    )
+    store._entity_cache = [("alpha", "Alpha")]
+    store.clear_space()
+
+    assert store._entity_cache is None
+    assert session.run.called
+    cypher, kwargs = session.run.call_args[0][0], session.run.call_args[1]
+    assert "DETACH DELETE e" in cypher
+    assert kwargs["space_id"] == "ephemeral-space"
+
+
 
 # -- Live Neo4j AuraDB integration test (skips if no credentials) -----------
 

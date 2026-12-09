@@ -635,3 +635,16 @@ class Neo4jGraphStore(BaseGraphStore):
         except Exception as exc:
             logger.warning("Error pruning chunks from Neo4j: %s", exc)
 
+    def clear_space(self) -> None:
+        """Delete all Entity nodes and relationships belonging to this space."""
+        query = """
+        MATCH (e:Entity {space_id: $space_id})
+        DETACH DELETE e
+        """
+        try:
+            with self._get_session() as session:
+                session.run(query, space_id=self._space_id).consume()
+            self._entity_cache = None
+        except Exception as exc:
+            logger.warning("Error clearing space '%s' from Neo4j: %s", self._space_id, exc)
+

@@ -110,3 +110,13 @@ def test_find_path_returns_shortest_chain() -> None:
     no_path = kg.find_path("A1", "Nonexistent", max_depth=3)
     assert no_path == []
 
+
+def test_clear_space_empties_graph_and_index() -> None:
+    kg = chain_graph()
+    assert kg.num_nodes > 0
+    assert kg.num_edges > 0
+    kg.clear_space()
+    assert kg.num_nodes == 0
+    assert kg.num_edges == 0
+    assert kg.entities() == []
+
