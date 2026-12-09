@@ -23,6 +23,12 @@ from graphrag_knowledge_engine.models import AskResponse, ChunkStrategy, Retriev
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="graphrag", description=__doc__)
     parser.add_argument("--data-dir", type=Path, default=None, help="Engine state directory")
+    parser.add_argument(
+        "--space",
+        type=str,
+        default=None,
+        help="Target isolated Knowledge Space (uses data-dir/spaces/<space>)",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_ingest = sub.add_parser("ingest", help="Ingest a PDF/Markdown/TXT file")
@@ -69,6 +75,13 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "eval":
+        if not args.corpus.is_dir() or not args.gold.is_file():
+            print(
+                f"Error: invalid eval paths (corpus={args.corpus}, gold={args.gold})",
+                file=sys.stderr,
+            )
+            return 1
+
         from graphrag_knowledge_engine.evals.runner import format_table, run_eval
 
         report = run_eval(
@@ -82,9 +95,23 @@ def main(argv: list[str] | None = None) -> int:
         print(format_table(report))
         return 0
 
-    from graphrag_knowledge_engine.engine import create_engine
+    from graphrag_knowledge_engine.engine import Engine, create_engine
+    from graphrag_knowledge_engine.spaces import SpaceManager
 
-    engine = create_engine(config_from_env(args.data_dir))
+    cfg = config_from_env(args.data_dir)
+    spaces_mgr: SpaceManager | None = None
+    engine: Engine
+    if args.space is not None:
+        spaces_mgr = SpaceManager(cfg.data_dir, cfg)
+        try:
+            engine = spaces_mgr.get_engine(args.space)
+        except KeyError:
+            print(f"Error: Knowledge Space '{args.space}' not found.", file=sys.stderr)
+            spaces_mgr.close()
+            return 1
+    else:
+        engine = create_engine(cfg)
+
     try:
         if args.command == "ingest":
             result = engine.ingest_path(args.path, strategy=cast(ChunkStrategy, args.strategy))
@@ -98,8 +125,14 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "neighbors":
             nb = engine.neighbors(args.entity, depth=args.depth)
             print(json.dumps(nb.model_dump(), indent=2))
+    except (FileNotFoundError, ValueError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
     finally:
-        engine.close()
+        if spaces_mgr is not None:
+            spaces_mgr.close()
+        else:
+            engine.close()
     return 0
 
 
