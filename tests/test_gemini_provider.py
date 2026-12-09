@@ -128,3 +128,56 @@ def test_gemini_judge_claim_fallback() -> None:
     # FakeLLM judge: "Portland" is in evidence text
     result = llm.judge_claim("Portland", "Aurora Dynamics is headquartered in Portland.")
     assert isinstance(result, bool)
+
+
+def test_strip_fences_unclosed_fence() -> None:
+    raw = '```json\n{"a": 1}'
+    assert _strip_fences(raw) == '{"a": 1}'
+
+
+def test_gemini_judge_claim_unsupported() -> None:
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = {
+        "candidates": [{"content": {"parts": [{"text": "UNSUPPORTED"}]}}]
+    }
+    mock_resp.raise_for_status = MagicMock()
+
+    llm = GeminiLLM.__new__(GeminiLLM)
+    from graphrag_knowledge_engine.providers.llm import FakeLLM
+
+    llm._fallback = FakeLLM()
+    llm._api_key = "test-key"
+    llm._model = "gemini-2.0-flash-lite"
+    llm._client = MagicMock()
+    llm._client.post.return_value = mock_resp
+
+    assert llm.judge_claim("Unrelated claim", "Some evidence text.") is False
+
+
+def test_gemini_empty_candidates_triggers_fallback() -> None:
+    mock_resp = MagicMock()
+    mock_resp.status_code = 200
+    mock_resp.json.return_value = {"candidates": []}
+    mock_resp.raise_for_status = MagicMock()
+
+    llm = GeminiLLM.__new__(GeminiLLM)
+    from graphrag_knowledge_engine.providers.llm import FakeLLM
+
+    llm._fallback = FakeLLM()
+    llm._api_key = "test-key"
+    llm._model = "gemini-2.0-flash-lite"
+    llm._client = MagicMock()
+    llm._client.post.return_value = mock_resp
+
+    contexts = [
+        TaggedContext(
+            tag=1,
+            chunk_id="c1",
+            text="Aurora Dynamics is in Portland.",
+            source="aurora_handbook.md",
+        )
+    ]
+    result = llm.answer("Where is Aurora Dynamics?", contexts)
+    assert "Offline demonstration mode" in result
+    assert "ValueError" in result

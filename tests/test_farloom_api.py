@@ -110,3 +110,43 @@ def test_ask_all_modes_farloom(farloom_client: TestClient) -> None:
         assert "answer" in body
         assert "citations" in body
         assert "debug" in body
+
+
+def test_health_ready_farloom(farloom_client: TestClient) -> None:
+    resp = farloom_client.get("/health/ready")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "ready"
+    assert body["graph_backend"] == "networkx"
+    assert body["space_id"] == "default"
+
+
+def test_graph_overview_and_path(farloom_client: TestClient) -> None:
+    overview_resp = farloom_client.get("/graph/overview", params={"limit": 20, "max_edges": 30})
+    assert overview_resp.status_code == 200
+    overview = overview_resp.json()
+    assert overview["found"] is True
+    assert 0 < len(overview["edges"]) <= 30
+
+    edge = overview["edges"][0]
+    path_resp = farloom_client.get(
+        "/graph/path",
+        params={"source": edge["subject"], "target": edge["obj"], "max_depth": 4},
+    )
+    assert path_resp.status_code == 200
+    path_body = path_resp.json()
+    assert path_body["found"] is True
+    assert len(path_body["edges"]) >= 1
+
+    missing_resp = farloom_client.get(
+        "/graph/path",
+        params={"source": edge["subject"], "target": "Completely Unknown Entity", "max_depth": 3},
+    )
+    assert missing_resp.status_code == 200
+    assert missing_resp.json()["found"] is False
+    assert missing_resp.json()["edges"] == []
+
+
+def test_unknown_space_returns_404(farloom_client: TestClient) -> None:
+    resp = farloom_client.get("/docs/list", params={"space": "does-not-exist-xyz"})
+    assert resp.status_code == 404
