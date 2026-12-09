@@ -28,7 +28,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from graphrag_knowledge_engine import __version__
 from graphrag_knowledge_engine.config import config_from_env
@@ -73,6 +73,14 @@ class CreateSpaceRequest(BaseModel):
     description: str = Field(default="", max_length=250)
     preset: str = Field(default="blank", max_length=40)
     chunk_size: int = Field(default=800, ge=200, le=2500)
+
+    @field_validator("name")
+    @classmethod
+    def _validate_non_blank_name(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("Space name cannot be blank")
+        return stripped
 
 
 def _auto_ingest_corpus(engine: Engine) -> None:
@@ -220,17 +228,26 @@ def create_app(engine: Engine | None = None) -> FastAPI:
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=f"Space '{resolved_space}' not found") from exc
 
-        # Validate file extension
-        filename = file.filename or "uploaded_doc.txt"
-        suffix = Path(filename).suffix.lower()
+        # Sanitize filename to prevent path traversal and validate extension
+        raw_name = (file.filename or "uploaded_doc.txt").replace("\\", "/")
+        safe_name = Path(raw_name).name
+        if not safe_name or safe_name in (".", ".."):
+            raise HTTPException(status_code=422, detail="Invalid upload filename")
+
+        suffix = Path(safe_name).suffix.lower()
         if suffix not in (".pdf", ".md", ".txt"):
             raise HTTPException(
                 status_code=422,
                 detail=f"Unsupported file type '{suffix}'. Allowed: .pdf, .md, .txt",
             )
 
-        # Save to space's uploads folder
-        upload_dest = space_dir / "uploads" / filename
+        # Save securely inside the target space's uploads folder
+        uploads_dir = (space_dir / "uploads").resolve()
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        upload_dest = (uploads_dir / safe_name).resolve()
+        if not upload_dest.is_relative_to(uploads_dir):
+            raise HTTPException(status_code=422, detail="Invalid upload destination path")
+
         with upload_dest.open("wb") as buffer:
             shutil.copyfileobj(file.file, buffer)
 
@@ -238,7 +255,11 @@ def create_app(engine: Engine | None = None) -> FastAPI:
             ingest_res = eng.ingest_path(upload_dest, strategy=strategy)
             response.headers["x-farloom-space-id"] = resolved_space
             return ingest_res
+        except ValueError as exc:
+            upload_dest.unlink(missing_ok=True)
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
         except Exception as exc:
+            upload_dest.unlink(missing_ok=True)
             raise HTTPException(status_code=500, detail=f"Failed to ingest document: {exc}") from exc
 
     # -----------------------------------------------------------------------

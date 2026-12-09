@@ -141,3 +141,26 @@ def test_upload_with_auto_space_creation(api_client: TestClient) -> None:
     default_docs = api_client.get("/docs/list", params={"space": "default"}).json()
     assert not any(d["source"] == "gamma.md" for d in default_docs)
 
+
+def test_upload_sanitizes_path_traversal_filename(api_client: TestClient) -> None:
+    resp = api_client.post(
+        "/spaces/default/upload",
+        files={
+            "file": (
+                "../../nested/escape_attempt.md",
+                io.BytesIO(b"# Safe Title\n\nPath traversal attempt stays contained."),
+                "text/markdown",
+            )
+        },
+        data={"strategy": "heading"},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["source"] == "escape_attempt.md"
+    assert body["num_chunks"] == 1
+
+
+def test_create_space_rejects_blank_name(api_client: TestClient) -> None:
+    resp = api_client.post("/spaces", json={"name": "   \t  ", "description": "blank"})
+    assert resp.status_code == 422
+
