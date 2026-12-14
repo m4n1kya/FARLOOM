@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from graphrag_knowledge_engine.config import EngineConfig
 from graphrag_knowledge_engine.evals.runner import (
     GoldEvidence,
     format_table,
@@ -68,3 +69,28 @@ def test_format_table_contains_all_modes(report: EvalReport) -> None:
 def test_eval_requires_corpus(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         run_eval(tmp_path, GOLD_PATH, k=5)
+
+
+def test_eval_isolates_from_neo4j_backend(tmp_path: Path) -> None:
+    """Scratch evals force in-memory networkx even if base_config specifies neo4j."""
+    gold_file = tmp_path / "mini_gold.json"
+    gold_file.write_text(
+        '{"questions": [{"id": "q1", "question": "Who owns the Meridian Policy?", '
+        '"evidence": [{"doc": "aurora_handbook.md", "must_contain": "Priya Raghavan"}]}]}',
+        encoding="utf-8",
+    )
+    neo4j_cfg = EngineConfig(graph_backend="neo4j", neo4j_uri="", neo4j_password="")
+    mini_report = run_eval(CORPUS_DIR, gold_file, k=3, modes=("hybrid_graph",), base_config=neo4j_cfg)
+    assert mini_report.num_questions == 1
+    assert len(mini_report.results) == 1
+    assert mini_report.results[0].hit_at_k == 1.0
+
+
+def test_eval_rejects_invalid_k_and_empty_gold(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="k must be >= 1"):
+        run_eval(CORPUS_DIR, GOLD_PATH, k=0)
+
+    empty_gold = tmp_path / "empty_gold.json"
+    empty_gold.write_text('{"questions": []}', encoding="utf-8")
+    with pytest.raises(ValueError, match="no questions"):
+        run_eval(CORPUS_DIR, empty_gold, k=3)

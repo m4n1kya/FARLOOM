@@ -72,7 +72,11 @@ def run_eval(
     modes: tuple[RetrievalMode, ...] = RETRIEVAL_MODES,
     base_config: EngineConfig | None = None,
 ) -> EvalReport:
+    if k < 1:
+        raise ValueError("k must be >= 1")
     gold = load_gold(gold_path)
+    if not gold.questions:
+        raise ValueError(f"Gold dataset contains no questions: {gold_path}")
     corpus_files = sorted(
         p for p in corpus_dir.iterdir() if p.suffix.lower() in {".md", ".markdown", ".txt", ".pdf"}
     )
@@ -81,7 +85,7 @@ def run_eval(
 
     with tempfile.TemporaryDirectory(prefix="graphrag-eval-", ignore_cleanup_errors=True) as scratch:
         config = (base_config or EngineConfig()).model_copy(
-            update={"data_dir": Path(scratch)}
+            update={"data_dir": Path(scratch), "graph_backend": "networkx"}
         )
         engine = create_engine(config)
         try:
