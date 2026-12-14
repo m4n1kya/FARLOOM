@@ -84,3 +84,19 @@ def test_unknown_extension_rejected(tmp_path: Path) -> None:
 def test_missing_file_rejected(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError):
         load_document(tmp_path / "missing.md")
+
+
+def test_load_markdown_strips_utf8_bom(tmp_path: Path) -> None:
+    p = tmp_path / "bom.md"
+    p.write_bytes(b"\xef\xbb\xbf# Bom Heading\n\nClean UTF-8 content.\n")
+    doc = load_document(p)
+    assert doc.title == "Bom Heading"
+    assert not doc.pages[0][1].startswith("\ufeff")
+
+
+def test_load_text_cp1252_fallback(tmp_path: Path) -> None:
+    p = tmp_path / "legacy.txt"
+    p.write_bytes("Beacon API \x97 rate limit\nDetails.\n".encode("latin-1"))
+    doc = load_document(p)
+    assert doc.fmt == "text"
+    assert "Beacon API" in doc.pages[0][1]

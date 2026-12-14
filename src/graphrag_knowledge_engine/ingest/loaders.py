@@ -50,7 +50,7 @@ def load_document(path: Path) -> LoadedDocument:
         ]
         raw = "".join(text for _, text in pages)
     else:
-        raw = path.read_text(encoding="utf-8")
+        raw = _read_text_with_fallback(path)
         pages = [(None, raw)]
 
     doc_id = hashlib.sha256((path.name + raw).encode("utf-8")).hexdigest()[:16]
@@ -61,6 +61,14 @@ def load_document(path: Path) -> LoadedDocument:
         fmt=fmt,
         pages=pages,
     )
+
+
+def _read_text_with_fallback(path: Path) -> str:
+    """Read UTF-8 (stripping optional BOM), falling back to cp1252 on legacy files."""
+    try:
+        return path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        return path.read_text(encoding="cp1252", errors="replace")
 
 
 def _derive_title(text: str, fallback: str) -> str:
