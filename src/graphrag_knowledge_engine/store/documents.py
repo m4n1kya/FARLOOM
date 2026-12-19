@@ -95,13 +95,20 @@ class DocumentStore:
     def get_chunks(self, chunk_ids: list[str]) -> dict[str, Chunk]:
         if not chunk_ids:
             return {}
-        placeholders = ",".join("?" for _ in chunk_ids)
-        rows = self._conn.execute(
-            "SELECT chunk_id, doc_id, text, source, page, section, position, strategy "
-            f"FROM chunks WHERE chunk_id IN ({placeholders})",
-            chunk_ids,
-        ).fetchall()
-        return {row[0]: _row_to_chunk(row) for row in rows}
+        unique_ids = list(dict.fromkeys(chunk_ids))
+        out: dict[str, Chunk] = {}
+        batch_size = 500
+        for start in range(0, len(unique_ids), batch_size):
+            batch = unique_ids[start : start + batch_size]
+            placeholders = ",".join("?" for _ in batch)
+            rows = self._conn.execute(
+                "SELECT chunk_id, doc_id, text, source, page, section, position, strategy "
+                f"FROM chunks WHERE chunk_id IN ({placeholders})",
+                batch,
+            ).fetchall()
+            for row in rows:
+                out[row[0]] = _row_to_chunk(row)
+        return out
 
     def list_documents(self) -> list[Document]:
         rows = self._conn.execute(
