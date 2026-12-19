@@ -118,3 +118,25 @@ def test_reingest_replaces_stale_vectors_and_graph(tmp_path: Path) -> None:
         assert eng.vectors.count() == second.num_chunks
     finally:
         eng.close()
+
+
+def test_whitespace_query_refused_without_hitting_legs(corpus_engine: Engine) -> None:
+    response = corpus_engine.ask("   \t\n  ")
+    assert response.refused is True
+    assert response.citations == []
+    assert response.debug.legs == {}
+    assert response.debug.fused == []
+
+
+def test_answer_refuses_when_chunks_missing_from_store(empty_engine: Engine) -> None:
+    from graphrag_knowledge_engine.models import FusedCandidate, RetrievalDebug
+
+    retrieval = RetrievalDebug(
+        mode="dense",
+        fused=[FusedCandidate(chunk_id="ghost-chunk", fused_score=1.0, leg_ranks={"dense": 1})],
+        max_fused_score=1.0,
+        confidence=1.0,
+    )
+    response = empty_engine._answerer.answer("What is Helios?", retrieval)
+    assert response.refused is True
+    assert response.citations == []

@@ -60,6 +60,15 @@ class AnswerSynthesizer:
                 )
             )
 
+        if not contexts:
+            return AskResponse(
+                question=question,
+                answer=REFUSAL_MESSAGE,
+                refused=True,
+                citations=[],
+                debug=retrieval,
+            )
+
         answer_text = self._llm.answer(question, contexts)
         cited_tags = {c.tag for c in contexts if f"[{c.tag}]" in answer_text}
         citations = [

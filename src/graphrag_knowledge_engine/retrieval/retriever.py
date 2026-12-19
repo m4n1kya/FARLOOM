@@ -46,6 +46,8 @@ class HybridRetriever:
         self._graph = graph
 
     def retrieve(self, query: str, mode: RetrievalMode = "hybrid_graph") -> RetrievalDebug:
+        if not query.strip():
+            return RetrievalDebug(mode=mode)
         cfg = self._config
         legs = _MODE_LEGS[mode]
         leg_hits: dict[str, list[LegHit]] = {}
