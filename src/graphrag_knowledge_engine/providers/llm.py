@@ -208,6 +208,16 @@ _JUDGE_PROMPT = (
 )
 
 
+def strip_json_fences(text: str) -> str:
+    """Remove markdown code fences from an LLM response if present."""
+    stripped = text.strip()
+    if stripped.startswith("```"):
+        lines = stripped.splitlines()
+        inner = lines[1:-1] if len(lines) > 1 and lines[-1].strip().startswith("```") else lines[1:]
+        stripped = "\n".join(inner).strip()
+    return stripped
+
+
 class OpenAILLM:
     """Real LLM provider backed by the OpenAI chat completions endpoint."""
 
@@ -227,6 +237,9 @@ class OpenAILLM:
             timeout=timeout,
         )
 
+    def close(self) -> None:
+        self._client.close()
+
     def _complete(self, prompt: str) -> str:
         resp = self._client.post(
             "/chat/completions",
@@ -242,7 +255,7 @@ class OpenAILLM:
     def extract_entities(self, text: str) -> list[str]:
         raw = self._complete(_ENTITY_PROMPT + text)
         try:
-            payload = json.loads(raw)
+            payload = json.loads(strip_json_fences(raw))
             return [str(e) for e in payload.get("entities", []) if str(e).strip()]
         except (json.JSONDecodeError, AttributeError, TypeError):
             return []
@@ -250,13 +263,13 @@ class OpenAILLM:
     def extract_triples(self, text: str) -> list[tuple[str, str, str]]:
         raw = self._complete(_TRIPLE_PROMPT + text)
         try:
-            payload = json.loads(raw)
+            payload = json.loads(strip_json_fences(raw))
             return [
                 (str(t[0]), str(t[1]), str(t[2]))
                 for t in payload.get("triples", [])
                 if isinstance(t, list) and len(t) == 3
             ]
-        except (json.JSONDecodeError, KeyError, TypeError):
+        except (json.JSONDecodeError, KeyError, TypeError, AttributeError):
             return []
 
     def answer(self, question: str, contexts: list[TaggedContext]) -> str:

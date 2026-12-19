@@ -17,9 +17,7 @@ import logging
 import httpx
 
 from graphrag_knowledge_engine.models import TaggedContext
-from graphrag_knowledge_engine.providers.llm import (
-    FakeLLM,
-)
+from graphrag_knowledge_engine.providers.llm import FakeLLM, strip_json_fences
 
 logger = logging.getLogger(__name__)
 
@@ -45,16 +43,7 @@ _JUDGE_PROMPT = (
     "Respond with exactly SUPPORTED or UNSUPPORTED.\n\n"
 )
 
-
-def _strip_fences(text: str) -> str:
-    """Remove markdown code fences from a response if present."""
-    stripped = text.strip()
-    if stripped.startswith("```"):
-        lines = stripped.splitlines()
-        # Drop first and last lines if they are fence markers
-        inner = lines[1:-1] if lines[-1].strip().startswith("```") else lines[1:]
-        stripped = "\n".join(inner).strip()
-    return stripped
+_strip_fences = strip_json_fences
 
 
 class GeminiLLM:
